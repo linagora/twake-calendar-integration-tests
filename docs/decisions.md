@@ -38,3 +38,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: repository owner, Codex chat, 2026-11-27, accepting [the review of esn-sabre#933](https://github.com/linagora/esn-sabre/pull/933#discussion_r4711464819).
 - Why: a fixed list of user ACEs excludes future members and grows with the domain's user count.
 - Scope: esn-sabre group address books, DOMAIN-MEMBERS.md and DomainAddressBookContract; explicit user grants remain individual grants.
+
+## 2026-11-30, [Product] JSON directory ACLs report member read access
+
+- Decision: JSON PROPFIND of the domain-members address book reports an ordinary member's read grant whether it is assigned directly or through the domain principal.
+- Decided by: repository owner, Codex chat, 2026-11-30, requesting a contract test that passes before esn-sabre#933 and fails with it.
+- Why: a readable directory must not return an empty ACL to its member merely because the grant uses domain membership.
+- Scope: DomainAddressBookContract and esn-sabre JSON CardDAV ACL filtering.

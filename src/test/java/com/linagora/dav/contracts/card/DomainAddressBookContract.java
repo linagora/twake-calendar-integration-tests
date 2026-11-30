@@ -178,6 +178,42 @@ public abstract class DomainAddressBookContract {
             .contains("second.contact@" + domainId);
     }
 
+    @Test
+    protected void domainMemberJsonPropfindShouldReportEffectiveReadAccess() {
+        // Given an ordinary member can read the domain directory through its default ACL.
+        String bookPath = createDomainMembersDirectory();
+        String card = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+        .when()
+            .get(bookPath + "/directory-contact.vcf")
+        .then()
+            .statusCode(SC_OK)
+            .extract().asString();
+        assertThat(card).contains("directory.contact@example.org");
+
+        // When the same member asks for its ACL through the JSON API.
+        List<Map<String, Object>> acl = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .header("Depth", "0")
+            .contentType(ContentType.JSON)
+            .accept(ContentType.JSON)
+            .body("""
+                {"properties": ["acl"]}
+                """)
+        .when()
+            .request("PROPFIND", bookPath + ".json")
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("acl");
+
+        // Then read access is reported whether granted directly or through domain membership.
+        assertThat(acl).as("the member's effective read grant").anySatisfy(ace -> {
+            assertThat(ace.get("privilege")).isEqualTo("{DAV:}read");
+            assertThat(ace.get("principal"))
+                .isIn("principals/users/" + openPaasUser.id(), "principals/domains/" + domainId);
+        });
+    }
+
     @ParameterizedTest
     @EnumSource(VCardContact.Format.class)
     void regularUserCanReadDomainMemberAddressBookContactsInXMLFormat(VCardContact.Format format) {
