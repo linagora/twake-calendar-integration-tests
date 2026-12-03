@@ -20,6 +20,7 @@ package com.linagora.dav;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 
 import org.bson.types.ObjectId;
@@ -43,9 +44,10 @@ import reactor.netty.http.client.HttpClient;
 
 public abstract class DockerTwakeCalendarExtension implements AfterEachCallback, ParameterResolver {
 
-    public static final String QUEUE_NAME = "tcalendar:event:test";
+    private static final String QUEUE_NAME_PREFIX = "tcalendar:event:test:";
 
     private Channel channel;
+    private String queueName;
     private Connection connection;
 
     abstract DockerTwakeCalendarSetup setup();
@@ -58,6 +60,7 @@ public abstract class DockerTwakeCalendarExtension implements AfterEachCallback,
             }
         } finally {
             channel = null;
+            queueName = null;
             try {
                 if (connection != null && connection.isOpen()) {
                     connection.close();
@@ -146,11 +149,20 @@ public abstract class DockerTwakeCalendarExtension implements AfterEachCallback,
             try {
                 connection = factory.newConnection();
                 channel = connection.createChannel();
-                channel.queueDeclare(QUEUE_NAME, false, true, true, null);
+                // The queue is exclusive, and RabbitMQ releases it asynchronously after its connection closes:
+                // a fixed name makes the next test's declaration race the previous test's queue (RESOURCE_LOCKED).
+                queueName = QUEUE_NAME_PREFIX + UUID.randomUUID();
+                channel.queueDeclare(queueName, false, true, true, null);
             } catch (IOException | TimeoutException e) {
                 throw new IllegalStateException("Failed to initialize the test AMQP channel", e);
             }
         }
         return channel;
+    }
+
+    /** The exclusive queue declared on {@link #getChannel()}'s connection, renewed for each test. */
+    public synchronized String queueName() {
+        getChannel();
+        return queueName;
     }
 }

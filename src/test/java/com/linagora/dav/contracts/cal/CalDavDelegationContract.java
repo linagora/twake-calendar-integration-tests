@@ -19,7 +19,6 @@
 package com.linagora.dav.contracts.cal;
 
 import static com.linagora.dav.CalendarAssert.assertThatCalendar;
-import static com.linagora.dav.DockerTwakeCalendarExtension.QUEUE_NAME;
 import static com.linagora.dav.TestUtil.awaitAtMost;
 import static com.linagora.dav.TestUtil.awaitCalendarEntries;
 import static com.linagora.dav.TestUtil.awaitEvery500Millis;
@@ -1570,9 +1569,9 @@ public abstract class CalDavDelegationContract {
 
     @Test
     void amqpMessagesShouldBeEmittedForCopiedCalendar() throws Exception {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:created", "");
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:updated", "");
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:deleted", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:updated", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:deleted", "");
 
         OpenPaasUser testUser = bob;
         OpenPaasUser testUser2 = alice;
@@ -1592,7 +1591,7 @@ public abstract class CalDavDelegationContract {
             .toString();
         calDavClient.upsertCalendarEvent(testUser, eventUid, calendarData);
 
-        BlockingQueue<JsonNode> messages = AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), QUEUE_NAME);
+        BlockingQueue<JsonNode> messages = AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), dockerExtension().queueName());
         awaitAtMost.untilAsserted(() -> assertThat(messages)
             .anySatisfy(json ->
                 assertThat(json.path("eventPath").asText()).startsWith("/calendars/" + testUser2.id())));
@@ -1600,9 +1599,9 @@ public abstract class CalDavDelegationContract {
 
     @Test
     void declinedShareeShouldNotReceiveEventMessages() throws Exception {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:created", "");
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:updated", "");
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:deleted", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:updated", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:deleted", "");
 
         // Given Bob shares his calendar read-only with Alice and Cedric, and Alice declined the share.
         // The JSON invite-reply API only exposes accepted/noresponse, so seed the declined state directly.
@@ -1633,7 +1632,7 @@ public abstract class CalDavDelegationContract {
             .toString());
 
         // Then Cedric, who accepted, is notified on his copy, but Alice is not.
-        BlockingQueue<JsonNode> messages = AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), QUEUE_NAME);
+        BlockingQueue<JsonNode> messages = AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), dockerExtension().queueName());
         awaitAtMost.untilAsserted(() -> assertThat(messages)
             .anySatisfy(json -> assertThat(json.path("eventPath").asText()).startsWith("/calendars/" + cedric.id())));
         awaitEvery500Millis().during(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(messages)
@@ -1642,9 +1641,9 @@ public abstract class CalDavDelegationContract {
 
     @Test
     void noAmqpAlarmMessagesEmittedForCopiedCalendar() throws Exception {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:created", "");
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:updated", "");
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:deleted", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:updated", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:deleted", "");
 
         OpenPaasUser testUser = bob;
         OpenPaasUser testUser2 = alice;
@@ -1665,7 +1664,7 @@ public abstract class CalDavDelegationContract {
             .toString();
         calDavClient.upsertCalendarEvent(testUser, eventUid, calendarData);
 
-        BlockingQueue<JsonNode> messages = AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), QUEUE_NAME);
+        BlockingQueue<JsonNode> messages = AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), dockerExtension().queueName());
         awaitEvery500Millis().during(Duration.ofSeconds(3)).untilAsserted(() ->
             assertThat(messages)
                 .noneSatisfy(json ->

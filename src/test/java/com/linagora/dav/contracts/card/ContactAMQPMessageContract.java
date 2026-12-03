@@ -18,7 +18,6 @@
 
 package com.linagora.dav.contracts.card;
 
-import static com.linagora.dav.DockerTwakeCalendarExtension.QUEUE_NAME;
 import static com.linagora.dav.TestUtil.TWAKE_CALENDAR_TOKEN_HEADER;
 import static com.linagora.dav.TestUtil.awaitEvery500Millis;
 import static io.restassured.RestAssured.given;
@@ -79,7 +78,7 @@ public abstract class ContactAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromContactCreatedExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "sabre:contact:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "sabre:contact:created", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
 
@@ -113,7 +112,7 @@ public abstract class ContactAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromContactUpdatedExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "sabre:contact:updated", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "sabre:contact:updated", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
 
@@ -160,7 +159,7 @@ public abstract class ContactAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromContactDeletedExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "sabre:contact:deleted", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "sabre:contact:deleted", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
 
@@ -891,7 +890,7 @@ public abstract class ContactAMQPMessageContract {
 
     private byte[] getMessageFromQueue() {
         return awaitAtMost.atMost(Duration.ofSeconds(20))
-            .until(() -> dockerExtension().getChannel().basicGet(QUEUE_NAME, true), Objects::nonNull)
+            .until(() -> dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true), Objects::nonNull)
             .getBody();
     }
 }
