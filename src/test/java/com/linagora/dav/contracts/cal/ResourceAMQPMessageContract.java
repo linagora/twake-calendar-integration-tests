@@ -19,7 +19,6 @@
 package com.linagora.dav.contracts.cal;
 
 import static com.linagora.dav.CalendarAssert.assertThatCalendar;
-import static com.linagora.dav.DockerTwakeCalendarExtension.QUEUE_NAME;
 import static com.linagora.dav.TestUtil.awaitEvery500Millis;
 import static io.restassured.RestAssured.given;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
@@ -65,7 +64,7 @@ public abstract class ResourceAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventResourceCreatedExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "resource:calendar:event:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "resource:calendar:event:created", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -152,7 +151,7 @@ public abstract class ResourceAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventResourceAcceptExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "resource:calendar:event:accepted", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "resource:calendar:event:accepted", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -255,7 +254,7 @@ public abstract class ResourceAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventResourceDeclineExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "resource:calendar:event:declined", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "resource:calendar:event:declined", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -427,7 +426,7 @@ public abstract class ResourceAMQPMessageContract {
     }
 
     private BlockingQueue<JsonNode> listenToQueue() {
-        return AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), QUEUE_NAME);
+        return AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), dockerExtension().queueName());
     }
 
     private String generateCalendarData(String eventUid, String organizerEmail, String attendeeEmail,

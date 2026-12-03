@@ -19,7 +19,6 @@
 package com.linagora.dav.contracts.cal;
 
 import static com.linagora.dav.CalendarAssert.assertThatCalendar;
-import static com.linagora.dav.DockerTwakeCalendarExtension.QUEUE_NAME;
 import static com.linagora.dav.TestUtil.awaitEvery500Millis;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
@@ -63,7 +62,7 @@ public abstract class AlarmAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventAlarmCreatedExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:created", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -306,7 +305,7 @@ public abstract class AlarmAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventAlarmUpdatedExchangeWhenUpdateEvent() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:updated", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:updated", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -756,7 +755,7 @@ public abstract class AlarmAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventAlarmUpdatedExchangeWhenAccept() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:updated", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:updated", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -1207,7 +1206,7 @@ public abstract class AlarmAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventAlarmDeletedExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:deleted", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:deleted", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -1444,7 +1443,7 @@ public abstract class AlarmAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventAlarmCancelExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:cancel", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:cancel", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -1690,7 +1689,7 @@ public abstract class AlarmAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventAlarmUpdatedExchangeInCaseOfITIPRequest() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:updated", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:updated", "");
 
         OpenPaasUser bob = dockerExtension().newTestUser();
         OpenPaasUser alice = dockerExtension().newTestUser();
@@ -1907,7 +1906,7 @@ public abstract class AlarmAMQPMessageContract {
 
     @Test
     public void shouldReceiveMessageFromEventAlarmCancelExchangeWhenSendingITIPRequestToCancelEvent() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:cancel", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:cancel", "");
 
         OpenPaasUser bob = dockerExtension().newTestUser();
         OpenPaasUser alice = dockerExtension().newTestUser();
@@ -2172,7 +2171,7 @@ public abstract class AlarmAMQPMessageContract {
 
     @Test
     public void shouldReceiveMessageContainingRawEventFromEventAlarmCreatedExchangeWhenAddingNewCalendarEventWithJsonFormat() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:alarm:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:alarm:created", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -2353,7 +2352,7 @@ public abstract class AlarmAMQPMessageContract {
     }
 
     private BlockingQueue<JsonNode> listenToQueue() {
-        return AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), QUEUE_NAME);
+        return AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), dockerExtension().queueName());
     }
 
     private String generateCalendarData(String eventUid, String organizerEmail, String attendeeEmail,

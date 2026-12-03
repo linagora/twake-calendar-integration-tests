@@ -19,7 +19,6 @@
 package com.linagora.dav.contracts.cal;
 
 import static com.linagora.dav.CalendarAssert.assertThatCalendar;
-import static com.linagora.dav.DockerTwakeCalendarExtension.QUEUE_NAME;
 import static com.linagora.dav.TestUtil.awaitEvery500Millis;
 import static io.restassured.RestAssured.given;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
@@ -65,7 +64,7 @@ public abstract class SearchAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventCreatedExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:created", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -241,8 +240,8 @@ public abstract class SearchAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventUpdatedExchange() throws IOException {
-        dockerExtension().getChannel().queueDeclare(QUEUE_NAME, false, true, true, null);
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:updated", "");
+        dockerExtension().getChannel().queueDeclare(dockerExtension().queueName(), false, true, true, null);
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:updated", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -567,7 +566,7 @@ public abstract class SearchAMQPMessageContract {
 
     @Test
     void shouldReceiveMessageFromEventDeletedExchange() throws IOException {
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:deleted", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:deleted", "");
 
         OpenPaasUser testUser = dockerExtension().newTestUser();
         OpenPaasUser testUser2 = dockerExtension().newTestUser();
@@ -743,7 +742,7 @@ public abstract class SearchAMQPMessageContract {
     }
 
     private BlockingQueue<JsonNode> listenToQueue() {
-        return AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), QUEUE_NAME);
+        return AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), dockerExtension().queueName());
     }
 
     private BlockingQueue<JsonNode> listenToFreshQueue(String queuePrefix, String exchange) throws IOException {
@@ -831,8 +830,8 @@ public abstract class SearchAMQPMessageContract {
         OpenPaasUser bob = dockerExtension().newTestUser();
         OpenPaasUser cedric = dockerExtension().newTestUser();
         String uid = UUID.randomUUID().toString();
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:request", "");
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:created", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:request", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:created", "");
         BlockingQueue<JsonNode> messages = listenToQueue();
 
         // When delivery processes the update without recreating the declined event.

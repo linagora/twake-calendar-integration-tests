@@ -19,7 +19,6 @@
 package com.linagora.dav.contracts.cal;
 
 import static com.linagora.dav.CalendarAssert.assertThatCalendar;
-import static com.linagora.dav.DockerTwakeCalendarExtension.QUEUE_NAME;
 import static com.linagora.dav.TestUtil.awaitEvery500Millis;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,7 +70,7 @@ public abstract class EmailAMQPMessageContract {
         calDavClient = new CalDavClient(dockerExtension().davHttpClient());
         bob = dockerExtension().newTestUser();
         alice = dockerExtension().newTestUser();
-        dockerExtension().getChannel().queueBind(QUEUE_NAME, "calendar:event:notificationEmail:send", "");
+        dockerExtension().getChannel().queueBind(dockerExtension().queueName(), "calendar:event:notificationEmail:send", "");
     }
 
     @Test
@@ -1615,7 +1614,7 @@ public abstract class EmailAMQPMessageContract {
 
         calmlyAwait
             .during(2, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
     }
 
     @Test
@@ -1640,7 +1639,7 @@ public abstract class EmailAMQPMessageContract {
 
         calmlyAwait
             .during(2, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
     }
 
     @Test
@@ -1689,7 +1688,7 @@ public abstract class EmailAMQPMessageContract {
 
         calmlyAwait
             .during(2, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
     }
 
     @Test
@@ -1738,7 +1737,7 @@ public abstract class EmailAMQPMessageContract {
         // Nobody is told about a booking that is still awaiting the organizer's answer.
         calmlyAwait
             .during(2, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
     }
 
     @Test
@@ -1787,7 +1786,7 @@ public abstract class EmailAMQPMessageContract {
         // Nobody is told about a booking that is still awaiting the organizer's answer.
         calmlyAwait
             .during(2, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
     }
 
     @Test
@@ -1904,7 +1903,7 @@ public abstract class EmailAMQPMessageContract {
         // Nobody is told about a booking that is still awaiting the organizer's answer.
         calmlyAwait
             .during(1, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
         BlockingQueue<JsonNode> messages = listenToQueue();
 
         // WHEN: Organizer updates PARTSTAT to ACCEPTED or TENTATIVE
@@ -2020,7 +2019,7 @@ public abstract class EmailAMQPMessageContract {
         // Nobody is told about a booking that is still awaiting the organizer's answer.
         calmlyAwait
             .during(1, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
         BlockingQueue<JsonNode> messages = listenToQueue();
 
         // WHEN: Organizer updates PARTSTAT to ACCEPTED or TENTATIVE
@@ -2125,7 +2124,7 @@ public abstract class EmailAMQPMessageContract {
         // Nobody is told about a booking that is still awaiting the organizer's answer.
         calmlyAwait
             .during(1, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
 
         String recurringCalendarData = initialCalendarData
             .replace("SEQUENCE:1", "SEQUENCE:2")
@@ -2136,7 +2135,7 @@ public abstract class EmailAMQPMessageContract {
         // Nobody is told about a booking that is still awaiting the organizer's answer.
         calmlyAwait
             .during(1, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
         BlockingQueue<JsonNode> messages = listenToQueue();
 
         String acceptedCalendarData = recurringCalendarData
@@ -2215,7 +2214,7 @@ public abstract class EmailAMQPMessageContract {
         // Nobody is told about a booking that is still awaiting the organizer's answer.
         calmlyAwait
             .during(1, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
         BlockingQueue<JsonNode> messages = listenToQueue();
 
         // WHEN: Organizer updates PARTSTAT to DECLINED
@@ -2316,7 +2315,7 @@ public abstract class EmailAMQPMessageContract {
         // Nobody is told about a booking that is still awaiting the organizer's answer.
         calmlyAwait
             .during(1, TimeUnit.SECONDS)
-            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(QUEUE_NAME, true)).isNull());
+            .untilAsserted(() -> assertThat(dockerExtension().getChannel().basicGet(dockerExtension().queueName(), true)).isNull());
         BlockingQueue<JsonNode> messages = listenToQueue();
 
         // WHEN: Organizer updates PARTSTAT to DECLINED
@@ -2847,7 +2846,7 @@ public abstract class EmailAMQPMessageContract {
     }
 
     private BlockingQueue<JsonNode> listenToQueue() {
-        return AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), QUEUE_NAME);
+        return AmqpTestHelper.listenToQueue(dockerExtension().getChannel(), dockerExtension().queueName());
     }
 
     // Bob organizes an event with Alice as attendee; returns the id of Alice's copy once delivered.
