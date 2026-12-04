@@ -46,6 +46,7 @@ import com.linagora.dav.ITIPJsonBodyRequest;
 import com.linagora.dav.OpenPaaSResource;
 import com.linagora.dav.OpenPaasUser;
 
+import io.restassured.RestAssured;
 import net.javacrumbs.jsonunit.core.Option;
 
 public abstract class ResourceAMQPMessageContract {
@@ -59,6 +60,7 @@ public abstract class ResourceAMQPMessageContract {
 
     @BeforeEach
     void setUp() {
+        RestAssured.reset();
         calDavClient = new CalDavClient(dockerExtension().davHttpClient());
     }
 
