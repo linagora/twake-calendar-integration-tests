@@ -51,4 +51,4 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decision: `?email=` on a contact listing finds a contact by any of its EMAIL properties, not only the preferred one. The match ignores case and a leading `mailto:`. The contract asserts both emails of a two-email contact, and a `mailto:` email looked up bare. This replaces the "preferred email only" rule of [linagora/esn-sabre#578](https://github.com/linagora/esn-sabre/issues/578).
 - Decided by: repository owner, [linagora/esn-sabre#958](https://github.com/linagora/esn-sabre/issues/958), fixed by [linagora/esn-sabre#959](https://github.com/linagora/esn-sabre/pull/959)
 - Why: Twake Mail asks whether an address is already a contact before collecting it. A contact whose matching email is not the preferred one, or is stored as `mailto:`, was not found, so a duplicate got collected.
-- Scope: CardDAV JSON contact listing by email (CardAddressBookListingContract).
+- Scope: CardDAV JSON contact lookup by email, on one address book and across all the address books of a user (CardAddressBookListingContract, CardAggregatedListingContract).
