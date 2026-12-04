@@ -18,8 +18,10 @@
 
 package com.linagora.dav.contracts.card;
 
+import static com.linagora.dav.TestUtil.TWAKE_CALENDAR_TOKEN_HEADER;
 import static io.restassured.RestAssured.given;
 import static org.apache.http.HttpStatus.SC_BAD_REQUEST;
+import static org.apache.http.HttpStatus.SC_FORBIDDEN;
 import static org.apache.http.HttpStatus.SC_NO_CONTENT;
 import static org.apache.http.HttpStatus.SC_NOT_FOUND;
 import static org.apache.http.HttpStatus.SC_OK;
@@ -513,6 +515,182 @@ public abstract class CardAggregatedListingContract {
             .get(contactsPath(new ObjectId().toHexString()))
             .then()
             .statusCode(SC_NOT_FOUND);
+    }
+
+    @Test
+    void shouldFindContactsByEmailAcrossOwnDelegatedAndSubscribedAddressBooks() {
+        // GIVEN the email is the second email of Alice's contact, in Bob's book delegated to Alice,
+        // and in Cedric's public book Alice subscribed to
+        OpenPaasUser cedric = dockerExtension().newTestUser();
+        addContactWithEmails(alice, "contacts", "own", "EMAIL;TYPE=PREF:paul@home.test", "EMAIL:Paul@Work.test");
+        addContactWithEmails(alice, "contacts", "other", "EMAIL:someone@work.test");
+        addContactWithEmails(bob, "contacts", "delegated", "EMAIL:paul@work.test");
+        cardDavClient.grantDelegation(bob, "contacts", alice, DelegationRight.READ);
+        addContactWithEmails(cedric, "contacts", "subscribed", "EMAIL:mailto:paul@work.test");
+        cardDavClient.setPublicRight(cedric, cedric.id(), "contacts", PublicRight.READ);
+        cardDavClient.subscribe(alice, cedric.id(), "contacts", "Cedric contacts");
+
+        // WHEN Alice looks the email up in another case
+        JsonPath response = findContactsByEmail(alice, "PAUL@work.TEST");
+
+        // THEN each contact is returned once, linked through Alice's own address book home
+        assertThat(uids(response)).containsExactlyInAnyOrder("own", "delegated", "subscribed");
+        assertThat(response.getList(ITEM_HREFS, String.class)).allMatch(href -> href.startsWith("/addressbooks/" + alice.id() + "/"));
+        assertThat(response.getString(NEXT)).isNull();
+    }
+
+    @Test
+    void shouldNotFindContactsByEmailInARevokedDelegation() {
+        // GIVEN Bob delegates his book to Alice, then revokes it
+        addContactWithEmails(alice, "contacts", "other", "EMAIL:anna@work.test");
+        addContactWithEmails(bob, "contacts", "delegated", "EMAIL:paul@work.test");
+        cardDavClient.grantDelegation(bob, "contacts", alice, DelegationRight.READ);
+        assertThat(uids(findContactsByEmail(alice, "paul@work.test"))).containsExactly("delegated");
+
+        cardDavClient.revokeDelegation(bob, "contacts", alice);
+
+        // THEN Bob's book is no longer searched
+        assertThat(uids(findContactsByEmail(alice, "paul@work.test"))).isEmpty();
+    }
+
+    @Test
+    void shouldNotFindContactsByEmailInADisabledDelegatedDomainAddressBook() {
+        // GIVEN a domain address book holding the email, delegated to Alice by a domain administrator
+        TestDomain domain = newDomain();
+        OpenPaasUser domainAlice = newDomainUser(domain.name());
+        OpenPaasUser domainAdmin = newDomainUser(domain.name());
+        addContactWithEmails(domainAlice, "contacts", "other", "EMAIL:anna@work.test");
+        cardDavClient.createDomainAddressBook(domain.id(), domain.technicalToken());
+        String domainContactUid = "dab-" + UUID.randomUUID();
+        cardDavClient.upsertDomainContact(domain.id(), domainContactUid,
+            vCard(domainContactUid, "EMAIL:paul@work.test"), domain.technicalToken());
+        promoteDomainAdmin(domain, domainAdmin);
+        cardDavClient.grantDomainBookDelegation(domainAdmin, domain.id(), "dab", domainAlice, DelegationRight.READ);
+        assertThat(uids(findContactsByEmail(domainAlice, "paul@work.test"))).containsExactly(domainContactUid);
+
+        // WHEN the administrator disables it
+        cardDavClient.updateAddressBookState(domainAdmin, domain.id(), "dab", "disabled");
+
+        // THEN it is no longer searched
+        assertThat(uids(findContactsByEmail(domainAlice, "paul@work.test"))).isEmpty();
+    }
+
+    @Test
+    void shouldSkipDelegatedAndSubscribedAddressBooksWhenAsked() {
+        addContactWithEmails(alice, "contacts", "own", "EMAIL:paul@work.test");
+        addContactWithEmails(alice, "contacts", "other", "EMAIL:anna@work.test");
+        addContactWithEmails(bob, "contacts", "delegated", "EMAIL:paul@work.test");
+        cardDavClient.grantDelegation(bob, "contacts", alice, DelegationRight.READ);
+
+        assertThat(uids(findContactsByEmail(alice, "paul@work.test", Map.of("delegate", false)))).containsExactly("own");
+    }
+
+    @Test
+    void shouldFindContactsByEmailInTheDomainAddressBookOnlyWhenDomainContactsIsTrue() {
+        // GIVEN a domain address book holding a contact with the email
+        TestDomain domain = newDomain();
+        OpenPaasUser domainAlice = newDomainUser(domain.name());
+        addContactWithEmails(domainAlice, "contacts", "other", "EMAIL:anna@work.test");
+        cardDavClient.createDomainAddressBook(domain.id(), domain.technicalToken());
+        String domainContactUid = "dab-" + UUID.randomUUID();
+        cardDavClient.upsertDomainContact(domain.id(), domainContactUid,
+            vCard(domainContactUid, "EMAIL:paul@work.test"), domain.technicalToken());
+
+        // THEN it is searched only with domainContacts=true
+        assertThat(uids(findContactsByEmail(domainAlice, "paul@work.test"))).isEmpty();
+        assertThat(findContactsByEmail(domainAlice, "paul@work.test", Map.of("domainContacts", true)).getList(ITEM_HREFS, String.class))
+            .containsExactly("/addressbooks/" + domain.id() + "/dab/" + domainContactUid + ".vcf");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"paul@work", "aul@work.test", "work.test", "paul@work.test.uk", "p.ul@work.test"})
+    void shouldNotFindContactsByPartOfAnEmailNorAsAPattern(String email) {
+        addContactWithEmails(alice, "contacts", "paul", "EMAIL:paul@work.test");
+        addContactWithEmails(alice, "contacts", "noted", "NOTE:paul@work.test");
+
+        assertThat(uids(findContactsByEmail(alice, email))).isEmpty();
+    }
+
+    @Test
+    void shouldFindEveryContactSharingTheEmailAndNoneOtherwise() {
+        addContactWithEmails(alice, "contacts", "first", "EMAIL:paul@work.test");
+        addContactWithEmails(alice, "collected", "second", "EMAIL:PAUL@work.test");
+        addContactWithEmails(alice, "contacts", "other", "EMAIL:anna@work.test");
+
+        assertThat(uids(findContactsByEmail(alice, "paul@work.test"))).containsExactlyInAnyOrder("first", "second");
+        assertThat(uids(findContactsByEmail(alice, "nobody@work.test"))).isEmpty();
+    }
+
+    @Test
+    void shouldFindAContactByItsNewEmailOnlyAfterItChanges() {
+        addContactWithEmails(alice, "contacts", "paul", "EMAIL:paul@old.test");
+
+        addContactWithEmails(alice, "contacts", "paul", "EMAIL:paul@new.test");
+
+        assertThat(uids(findContactsByEmail(alice, "paul@old.test"))).isEmpty();
+        assertThat(uids(findContactsByEmail(alice, "paul@new.test"))).containsExactly("paul");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"email=", "email=%20%20", "email=mailto%3A", "email%5B%5D=paul%40work.test",
+        "email=paul%40work.test&limit=10", "email=paul%40work.test&sort=fn", "email=paul%40work.test&order=asc"})
+    void invalidEmailLookupShouldBeRejected(String query) {
+        given()
+            .urlEncodingEnabled(false)
+            .headers("Authorization", alice.impersonatedBasicAuth())
+            .get(contactsPath(alice.id()) + "?" + query)
+            .then()
+            .statusCode(SC_BAD_REQUEST);
+    }
+
+    @Test
+    void anotherUserShouldNotLookUpContactsByEmail() {
+        addContactWithEmails(bob, "contacts", "secret", "EMAIL:paul@work.test");
+
+        given()
+            .headers("Authorization", alice.impersonatedBasicAuth())
+            .queryParam("email", "paul@work.test")
+            .get(contactsPath(bob.id()))
+            .then()
+            .statusCode(SC_FORBIDDEN);
+    }
+
+    @Test
+    void technicalTokenOfTheDomainShouldLookUpContactsByEmail() {
+        TestDomain domain = newDomain();
+        OpenPaasUser domainAlice = newDomainUser(domain.name());
+        addContactWithEmails(domainAlice, "contacts", "paul", "EMAIL:paul@work.test");
+        addContactWithEmails(domainAlice, "contacts", "other", "EMAIL:anna@work.test");
+
+        JsonPath response = given()
+            .header(TWAKE_CALENDAR_TOKEN_HEADER, domain.technicalToken())
+            .queryParam("email", "paul@work.test")
+            .get(contactsPath(domainAlice.id()))
+            .then()
+            .statusCode(SC_OK)
+            .extract()
+            .jsonPath();
+
+        assertThat(uids(response)).containsExactly("paul");
+    }
+
+    private JsonPath findContactsByEmail(OpenPaasUser user, String email) {
+        return findContactsByEmail(user, email, Map.of());
+    }
+
+    private JsonPath findContactsByEmail(OpenPaasUser user, String email, Map<String, ?> params) {
+        Map<String, Object> allParams = new HashMap<>(params);
+        allParams.put("email", email);
+        return listContacts(user, allParams);
+    }
+
+    private void addContactWithEmails(OpenPaasUser user, String addressBook, String uid, String... properties) {
+        cardDavClient.upsertContact(user, addressBook, uid, vCard(uid, properties));
+    }
+
+    private static byte[] vCard(String uid, String... properties) {
+        return ("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:" + uid + "\r\nFN:" + uid + "\r\n"
+            + String.join("\r\n", properties) + "\r\nEND:VCARD\r\n").getBytes(StandardCharsets.UTF_8);
     }
 
     private JsonPath listContacts(OpenPaasUser user, Map<String, ?> params) {

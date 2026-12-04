@@ -977,6 +977,27 @@ public abstract class CardAddressBookListingContract {
     }
 
     @Test
+    void mailtoAloneShouldBeRejected() {
+        given()
+            .headers("Authorization", alice.impersonatedBasicAuth())
+            .queryParam("email", "mailto:")
+            .get(contactsPath(alice.id(), "contacts"))
+            .then()
+            .statusCode(SC_BAD_REQUEST);
+    }
+
+    @Test
+    void shouldFindContactsByTheirNewEmailOnlyAfterItChanges() {
+        // GIVEN a contact whose email changes
+        addContact(alice, "contacts", "paul", "Paul", "Moved", "paul@old.test");
+        addContact(alice, "contacts", "paul", "Paul", "Moved", "paul@new.test");
+
+        // THEN it is found by its new email only
+        assertThat(uids(listContacts(alice, alice.id(), "contacts", Map.of("email", "paul@old.test")))).isEmpty();
+        assertThat(uids(listContacts(alice, alice.id(), "contacts", Map.of("email", "paul@new.test")))).containsExactly("paul");
+    }
+
+    @Test
     void blankEmailShouldBeRejected() {
         given()
             .headers("Authorization", alice.impersonatedBasicAuth())
