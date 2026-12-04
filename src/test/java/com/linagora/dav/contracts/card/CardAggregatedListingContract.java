@@ -576,7 +576,7 @@ public abstract class CardAggregatedListingContract {
     }
 
     @Test
-    void shouldSkipDelegatedAndSubscribedAddressBooksWhenAsked() {
+    void shouldSkipDelegatedAddressBooksWhenDelegateIsFalse() {
         addContactWithEmails(alice, "contacts", "own", "EMAIL:paul@work.test");
         addContactWithEmails(alice, "contacts", "other", "EMAIL:anna@work.test");
         addContactWithEmails(bob, "contacts", "delegated", "EMAIL:paul@work.test");
