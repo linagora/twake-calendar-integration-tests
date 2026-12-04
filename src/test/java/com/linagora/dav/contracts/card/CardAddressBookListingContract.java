@@ -869,7 +869,7 @@ public abstract class CardAddressBookListingContract {
     }
 
     @Test
-    void shouldOnlyFindContactsByPreferredEmail() {
+    void shouldFindContactsByAnyOfTheirEmails() {
         // GIVEN the preferred email of a contact is not its first email
         String uid = "preferred";
         String payload = new String(VCardContact.builder().firstName("Preferred").lastName("Email").email("aaa@example.org")
@@ -881,9 +881,24 @@ public abstract class CardAddressBookListingContract {
         JsonPath byOtherEmail = listContacts(alice, alice.id(), "contacts", Map.of("email", "aaa@example.org"));
         JsonPath byPreferredEmail = listContacts(alice, alice.id(), "contacts", Map.of("email", "zoe@example.org"));
 
-        // THEN the contact is only found by its preferred email
-        assertThat(uids(byOtherEmail)).isEmpty();
+        // THEN the contact is found by each of them
+        assertThat(uids(byOtherEmail)).containsExactly(uid);
         assertThat(uids(byPreferredEmail)).containsExactly(uid);
+    }
+
+    @Test
+    void shouldFindContactsWhoseEmailHasAMailtoPrefix() {
+        // GIVEN a contact whose email is stored as a mailto: URI
+        String uid = "mailto";
+        String payload = new String(VCardContact.builder().firstName("Mailto").lastName("Email").email("paul@example.org")
+            .build().toVCardPayload(uid), StandardCharsets.UTF_8)
+            .replace("EMAIL;TYPE=WORK:paul@example.org", "EMAIL;TYPE=WORK:mailto:paul@example.org");
+        cardDavClient.upsertContact(alice, "contacts", uid, payload.getBytes(StandardCharsets.UTF_8));
+
+        // WHEN Alice looks up the bare email THEN the contact is found
+        JsonPath response = listContacts(alice, alice.id(), "contacts", Map.of("email", "PAUL@example.org"));
+
+        assertThat(uids(response)).containsExactly(uid);
     }
 
     @Test
@@ -959,6 +974,27 @@ public abstract class CardAddressBookListingContract {
             .get(contactsPath(alice.id(), "contacts"))
             .then()
             .statusCode(SC_BAD_REQUEST);
+    }
+
+    @Test
+    void mailtoAloneShouldBeRejected() {
+        given()
+            .headers("Authorization", alice.impersonatedBasicAuth())
+            .queryParam("email", "mailto:")
+            .get(contactsPath(alice.id(), "contacts"))
+            .then()
+            .statusCode(SC_BAD_REQUEST);
+    }
+
+    @Test
+    void shouldFindContactsByTheirNewEmailOnlyAfterItChanges() {
+        // GIVEN a contact whose email changes
+        addContact(alice, "contacts", "paul", "Paul", "Moved", "paul@old.test");
+        addContact(alice, "contacts", "paul", "Paul", "Moved", "paul@new.test");
+
+        // THEN it is found by its new email only
+        assertThat(uids(listContacts(alice, alice.id(), "contacts", Map.of("email", "paul@old.test")))).isEmpty();
+        assertThat(uids(listContacts(alice, alice.id(), "contacts", Map.of("email", "paul@new.test")))).containsExactly("paul");
     }
 
     @Test
