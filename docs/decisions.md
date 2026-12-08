@@ -52,3 +52,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: repository owner, [linagora/esn-sabre#958](https://github.com/linagora/esn-sabre/issues/958), fixed by [linagora/esn-sabre#959](https://github.com/linagora/esn-sabre/pull/959)
 - Why: Twake Mail asks whether an address is already a contact before collecting it. A contact whose matching email is not the preferred one, or is stored as `mailto:`, was not found, so a duplicate got collected.
 - Scope: CardDAV JSON contact lookup by email, on one address book and across all the address books of a user (CardAddressBookListingContract, CardAggregatedListingContract).
+
+## 2026-12-08, [Infra] Smoke tests run esn-sabre on MongoDB with 3 shards
+
+- Decision: SabreV4ShardedMongoSmokeTest runs esn-sabre against a MongoDB cluster of 3 single-node shard replica sets behind mongos (docker-twake-calendar-sharded-mongo.yml, applied over docker-twake-calendar-setup.yml). Only the collections that may outgrow a replica set are sharded, while still empty: sabre.calendarobjects on { calendarid: "hashed" } and sabre.cards on { addressbookid: "hashed" }; the others stay unsharded. The smoke tests cover each kind of query on these collections and assert, through $shardedDataDistribution, that every shard owns some of their documents; the contracts are not rerun on this cluster.
+- Decided by: Hung, Claude Code chat, 2026-12-08, for [linagora/twake-calendar-integration-tests#455](https://github.com/linagora/twake-calendar-integration-tests/issues/455).
+- Why: the issue asks for smoke tests on 3 shards; the risk sharding adds is narrow (routing through mongos, queries on the sharded collections, index creation at startup), and these collections have no unique index and filter their queries on the shard key. The uri suffix of the shard keys, which would split the chunk of a huge calendar or address book, is left out for simplicity.
+- Scope: SabreV4ShardedMongoSmokeTest, docker-twake-calendar-sharded-mongo.yml, DockerTwakeCalendarSetup compose overrides.
