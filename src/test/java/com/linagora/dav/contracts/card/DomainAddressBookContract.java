@@ -67,6 +67,7 @@ import com.mongodb.reactivestreams.client.MongoClients;
 
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import io.restassured.response.Response;
 import reactor.core.publisher.Mono;
 
 public abstract class DomainAddressBookContract {
@@ -142,6 +143,262 @@ public abstract class DomainAddressBookContract {
 
     protected boolean isolateDomainPerTest() {
         return true;
+    }
+
+    @Test
+    void domainAddressBookListingShouldReturnReadableBooks() {
+        // GIVEN two empty domain books grant read access to members
+        cardDavClient.createDomainMembersAddressBook(domainId, technicalToken);
+        cardDavClient.createDomainAddressBook(domainId, technicalToken);
+
+        // WHEN an ordinary member lists the domain books
+        List<String> hrefs = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        // THEN both books are discoverable without reading their contacts
+        assertThat(hrefs).containsExactlyInAnyOrder(
+            "/addressbooks/" + domainId + "/" + DOMAIN_MEMBERS_ADDRESS_BOOK + ".json",
+            "/addressbooks/" + domainId + "/" + DOMAIN_ADDRESS_BOOK + ".json");
+    }
+
+    @Test
+    void domainAddressBookListingShouldExcludeUnreadableBooks() {
+        // GIVEN a member can read the directory but has no read grant on dab
+        cardDavClient.createDomainMembersAddressBook(domainId, technicalToken);
+        cardDavClient.createDomainAddressBook(domainId, technicalToken, "[]", "enabled");
+
+        // WHEN the member lists the domain books
+        List<String> hrefs = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        // THEN the unreadable book is not advertised
+        assertThat(hrefs)
+            .doesNotContain("/addressbooks/" + domainId + "/" + DOMAIN_ADDRESS_BOOK + ".json");
+    }
+
+    @Test
+    void domainAddressBookListingShouldFollowDirectoryAclChanges() {
+        // GIVEN an ordinary member can discover both readable domain books
+        cardDavClient.createDomainMembersAddressBook(domainId, technicalToken);
+        cardDavClient.createDomainAddressBook(domainId, technicalToken);
+        String directoryPath = "/addressbooks/" + domainId + "/" + DOMAIN_MEMBERS_ADDRESS_BOOK;
+        String directoryHref = directoryPath + ".json";
+        String domainBookHref = "/addressbooks/" + domainId + "/" + DOMAIN_ADDRESS_BOOK + ".json";
+        List<String> beforeRevocation = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        assertThat(beforeRevocation)
+            .contains(directoryHref, domainBookHref);
+
+        // WHEN the directory member grant is revoked and the member lists again
+        given()
+            .header("TwakeCalendarToken", technicalToken)
+            .body(RESTRICTED_DOMAIN_MEMBERS_ACL)
+        .when()
+            .request("ACL", directoryPath)
+        .then()
+            .statusCode(SC_OK);
+
+        List<String> afterRevocation = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        // THEN the directory is hidden while the unrelated readable book remains
+        assertThat(afterRevocation)
+            .contains(domainBookHref)
+            .doesNotContain(directoryHref);
+
+        // WHEN the member grant is restored and the member lists again
+        given()
+            .header("TwakeCalendarToken", technicalToken)
+            .body(DOMAIN_MEMBERS_READ_ACL.replace("DOMAIN_ID", domainId))
+        .when()
+            .request("ACL", directoryPath)
+        .then()
+            .statusCode(SC_OK);
+
+        List<String> afterRestoration = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        // THEN the directory is discoverable again
+        assertThat(afterRestoration)
+            .contains(directoryHref, domainBookHref);
+    }
+
+    @Test
+    void domainAddressBookListingShouldPreserveAdministratorAccessAfterDirectoryAclRevocation() {
+        // GIVEN a domain administrator can discover the directory
+        OpenPaasUser administrator = newDomainAdministrator();
+        cardDavClient.createDomainMembersAddressBook(domainId, technicalToken);
+        String directoryPath = "/addressbooks/" + domainId + "/" + DOMAIN_MEMBERS_ADDRESS_BOOK;
+        String directoryHref = directoryPath + ".json";
+        List<String> beforeRevocation = given()
+            .header("Authorization", administrator.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        assertThat(beforeRevocation).contains(directoryHref);
+
+        // WHEN the member grant is revoked and the administrator lists again
+        given()
+            .header("TwakeCalendarToken", technicalToken)
+            .body(RESTRICTED_DOMAIN_MEMBERS_ACL)
+        .when()
+            .request("ACL", directoryPath)
+        .then()
+            .statusCode(SC_OK);
+
+        List<String> afterRevocation = given()
+            .header("Authorization", administrator.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        // THEN the administrator retains discovery through role-based access
+        assertThat(afterRevocation).contains(directoryHref);
+    }
+
+    @Test
+    void domainAddressBookListingShouldFollowDisabledState() {
+        // GIVEN an ordinary member can discover both enabled domain books
+        OpenPaasUser administrator = newDomainAdministrator();
+        cardDavClient.createDomainMembersAddressBook(domainId, technicalToken);
+        cardDavClient.createDomainAddressBook(domainId, technicalToken);
+        String directoryHref = "/addressbooks/" + domainId + "/" + DOMAIN_MEMBERS_ADDRESS_BOOK + ".json";
+        String domainBookHref = "/addressbooks/" + domainId + "/" + DOMAIN_ADDRESS_BOOK + ".json";
+        List<String> beforeDisable = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        assertThat(beforeDisable)
+            .contains(directoryHref, domainBookHref);
+
+        // WHEN an administrator disables dab and the member lists again
+        cardDavClient.updateAddressBookState(administrator, domainId, DOMAIN_ADDRESS_BOOK, "disabled");
+
+        List<String> afterDisable = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        // THEN dab is hidden while the directory remains discoverable
+        assertThat(afterDisable)
+            .contains(directoryHref)
+            .doesNotContain(domainBookHref);
+
+        // WHEN dab is enabled again and the member lists again
+        cardDavClient.updateAddressBookState(administrator, domainId, DOMAIN_ADDRESS_BOOK, "enabled");
+
+        List<String> afterEnable = given()
+            .header("Authorization", openPaasUser.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + domainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        // THEN dab is discoverable again
+        assertThat(afterEnable)
+            .contains(directoryHref, domainBookHref);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void domainAddressBookListingShouldRejectForeignDomainUsers(boolean domainAdministrator) {
+        // GIVEN another domain has books discoverable by its own member
+        OpenPaasUser requester = domainAdministrator ? newDomainAdministrator() : openPaasUser;
+        String otherDomainName = "foreign-listing-" + UUID.randomUUID() + ".test";
+        String otherDomainId = extension().twakeCalendarProvisioningService().createDomainIfNotExists(otherDomainName)
+            .getObjectId("_id").toString();
+        OpenPaasUser otherMember = extension().twakeCalendarProvisioningService().createUser("member", otherDomainName).block();
+        String otherToken = extension().twakeCalendarProvisioningService().generateToken(otherDomainId);
+        cardDavClient.createDomainMembersAddressBook(otherDomainId, otherToken);
+        cardDavClient.createDomainAddressBook(otherDomainId, otherToken);
+
+        List<String> otherDomainHrefs = given()
+            .header("Authorization", otherMember.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + otherDomainId)
+        .then()
+            .statusCode(SC_OK)
+            .extract().jsonPath().getList("_embedded.'dav:addressbook'._links.self.href", String.class);
+
+        assertThat(otherDomainHrefs).contains(
+            "/addressbooks/" + otherDomainId + "/" + DOMAIN_MEMBERS_ADDRESS_BOOK + ".json",
+            "/addressbooks/" + otherDomainId + "/" + DOMAIN_ADDRESS_BOOK + ".json");
+
+        // WHEN a member or administrator of the caller's domain lists the other domain
+        Response response = given()
+            .header("Authorization", requester.impersonatedBasicAuth())
+            .accept(ContentType.JSON)
+            .queryParam("personal", true)
+        .when()
+            .get("/addressbooks/" + otherDomainId);
+
+        // THEN access is refused without exposing the other domain's books
+        assertThat(response.statusCode()).isIn(SC_FORBIDDEN, SC_NOT_FOUND);
+        assertThat(response.asString()).doesNotContain(
+            "/addressbooks/" + otherDomainId + "/" + DOMAIN_MEMBERS_ADDRESS_BOOK,
+            "/addressbooks/" + otherDomainId + "/" + DOMAIN_ADDRESS_BOOK,
+            "Domain Members", "Domain address book");
     }
 
     @ParameterizedTest
