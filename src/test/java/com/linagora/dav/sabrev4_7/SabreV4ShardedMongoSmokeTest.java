@@ -68,9 +68,9 @@ class SabreV4ShardedMongoSmokeTest {
     }
 
     @Test
-    void eventsAndContactsShouldBeSpreadOverTheThreeShards() {
-        // GIVEN 30 calendars and 30 address books, each holding one item: the hash of each new calendar or address
-        // book id picks a shard, so that all of them land on at most 2 of the 3 shards with a chance of 3 x (2/3)^30
+    void eventsShouldBeSpreadOverTheThreeShards() {
+        // GIVEN 30 calendars, each holding one event: the hash of each new calendar id picks a shard, so that all of
+        // them land on at most 2 of the 3 shards with a chance of 3 x (2/3)^30
         for (int i = 0; i < 30; i++) {
             given(asAlice)
                 .body("""
@@ -105,7 +105,22 @@ class SabreV4ShardedMongoSmokeTest {
                 .put("/calendars/" + alice.id() + "/spread-" + i + "/spread.ics")
             .then()
                 .statusCode(201);
+        }
 
+        // WHEN mongos reports how sabre.calendarobjects is distributed
+        Map<String, Long> ownedEvents = ownedDocumentsPerShard("sabre.calendarobjects");
+
+        // THEN every shard owns some events
+        assertThat(ownedEvents)
+            .containsOnlyKeys(SHARDS)
+            .allSatisfy((shard, owned) -> assertThat(owned).as(shard).isPositive());
+    }
+
+    @Test
+    void contactsShouldBeSpreadOverTheThreeShards() {
+        // GIVEN 30 address books, each holding one contact: the hash of each new address book id picks a shard, so
+        // that all of them land on at most 2 of the 3 shards with a chance of 3 x (2/3)^30
+        for (int i = 0; i < 30; i++) {
             given(asAlice)
                 .body("""
                     <d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
@@ -139,12 +154,11 @@ class SabreV4ShardedMongoSmokeTest {
                 .statusCode(201);
         }
 
-        // WHEN mongos reports how the sabre collections are distributed
-        // THEN every shard owns some events and some contacts
-        assertThat(ownedDocumentsPerShard("sabre.calendarobjects"))
-            .containsOnlyKeys(SHARDS)
-            .allSatisfy((shard, owned) -> assertThat(owned).as(shard).isPositive());
-        assertThat(ownedDocumentsPerShard("sabre.cards"))
+        // WHEN mongos reports how sabre.cards is distributed
+        Map<String, Long> ownedContacts = ownedDocumentsPerShard("sabre.cards");
+
+        // THEN every shard owns some contacts
+        assertThat(ownedContacts)
             .containsOnlyKeys(SHARDS)
             .allSatisfy((shard, owned) -> assertThat(owned).as(shard).isPositive());
     }
