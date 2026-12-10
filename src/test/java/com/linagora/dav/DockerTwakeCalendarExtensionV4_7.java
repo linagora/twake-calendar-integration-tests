@@ -58,12 +58,6 @@ public class DockerTwakeCalendarExtensionV4_7 extends DockerTwakeCalendarExtensi
         return new DockerTwakeCalendarExtensionV4_7(new DockerTwakeCalendarSetup(SABRE_V4_7, Map.of(), environment));
     }
 
-    /** MongoDB as a cluster of 3 shards behind mongos, see docker-twake-calendar-sharded-mongo.yml. */
-    public static DockerTwakeCalendarExtensionV4_7 withShardedMongo() {
-        return new DockerTwakeCalendarExtensionV4_7(new DockerTwakeCalendarSetup(SABRE_V4_7, Map.of(), Map.of(),
-            List.of("/docker-twake-calendar-sharded-mongo.yml")));
-    }
-
     private DockerTwakeCalendarExtensionV4_7(DockerTwakeCalendarSetup setup) {
         dockerTwakeCalendarSetup = setup;
         dockerTwakeCalendarSetup.start();
@@ -74,9 +68,14 @@ public class DockerTwakeCalendarExtensionV4_7 extends DockerTwakeCalendarExtensi
         return dockerTwakeCalendarSetup;
     }
 
+    /**
+     * The environment shared by most test classes runs MongoDB as a cluster of 3 shards behind mongos, see
+     * docker-twake-calendar-sharded-mongo.yml. The dedicated environments keep a single MongoDB.
+     */
     private static synchronized DockerTwakeCalendarSetup defaultDockerTwakeCalendarSetup() {
         if (defaultDockerTwakeCalendarSetup == null) {
-            defaultDockerTwakeCalendarSetup = new DockerTwakeCalendarSetup(SABRE_V4_7);
+            defaultDockerTwakeCalendarSetup = new DockerTwakeCalendarSetup(SABRE_V4_7, Map.of(), Map.of(),
+                List.of("/docker-twake-calendar-sharded-mongo.yml"));
             defaultDockerTwakeCalendarSetup.start();
         }
         return defaultDockerTwakeCalendarSetup;
