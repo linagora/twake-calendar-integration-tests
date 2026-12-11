@@ -23,6 +23,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import org.apache.http.client.utils.URIBuilder;
@@ -81,9 +83,22 @@ public class DockerTwakeCalendarSetup {
      *                         Only the ones declared in docker-twake-calendar-setup.yml reach it.
      */
     public DockerTwakeCalendarSetup(String sabreVersion, Map<String, ?> sabreSettings, Map<String, String> sabreEnvironment) {
+        this(sabreVersion, sabreSettings, sabreEnvironment, List.of());
+    }
+
+    /**
+     * @param composeOverrides resources of compose files applied over docker-twake-calendar-setup.yml, in order,
+     *                         such as /docker-twake-calendar-sharded-mongo.yml
+     */
+    public DockerTwakeCalendarSetup(String sabreVersion, Map<String, ?> sabreSettings, Map<String, String> sabreEnvironment,
+                                    List<String> composeOverrides) {
         try {
-            environment = new ComposeContainer(
-                new File(DockerTwakeCalendarSetup.class.getResource("/docker-twake-calendar-setup.yml").toURI()))
+            List<File> composeFiles = new ArrayList<>();
+            composeFiles.add(composeFile("/docker-twake-calendar-setup.yml"));
+            for (String composeOverride : composeOverrides) {
+                composeFiles.add(composeFile(composeOverride));
+            }
+            environment = new ComposeContainer(composeFiles)
                 .withExposedService(DockerService.CALENDAR_SIDE.serviceName(), DockerService.CALENDAR_SIDE.port())
                 .withExposedService(DockerService.CALENDAR_SIDE_ADMIN.serviceName(), DockerService.CALENDAR_SIDE_ADMIN.port())
                 .withExposedService(DockerService.RABBITMQ.serviceName(), DockerService.RABBITMQ.port())
@@ -102,6 +117,10 @@ public class DockerTwakeCalendarSetup {
         } catch (URISyntaxException e) {
             throw new RuntimeException("Failed to initialize Twake Calendar Setup from docker compose.", e);
         }
+    }
+
+    private static File composeFile(String resource) throws URISyntaxException {
+        return new File(DockerTwakeCalendarSetup.class.getResource(resource).toURI());
     }
 
     static String createSabreConfig(Map<String, ?> settings) {

@@ -1,0 +1,87 @@
+# Override of docker-twake-calendar-setup.yml: MongoDB as a cluster of 3 shards.
+#
+# The "mongo" service becomes the mongos router, so that esn-sabre, the side service and the tests keep
+# connecting to mongodb://mongo:27017. Each shard and the config server are single-node replica sets.
+# mongo-init initiates the replica sets, adds the shards and shards sabre.calendarobjects and sabre.cards
+# while they are still empty, so that their hashed shard keys spread the chunks over the 3 shards from the
+# start. esn-sabre and the side service only start once it has succeeded.
+#
+# The script is inline rather than a mounted file: CI's Docker daemon may not share the workspace.
+
+services:
+  mongo-cfg:
+    image: mongo:9.0.8
+    command: ["mongod", "--configsvr", "--replSet", "cfg", "--port", "27017", "--bind_ip_all"]
+    networks:
+      - emaily
+
+  mongo-shard1:
+    image: mongo:9.0.8
+    command: ["mongod", "--shardsvr", "--replSet", "shard1", "--port", "27017", "--bind_ip_all"]
+    networks:
+      - emaily
+
+  mongo-shard2:
+    image: mongo:9.0.8
+    command: ["mongod", "--shardsvr", "--replSet", "shard2", "--port", "27017", "--bind_ip_all"]
+    networks:
+      - emaily
+
+  mongo-shard3:
+    image: mongo:9.0.8
+    command: ["mongod", "--shardsvr", "--replSet", "shard3", "--port", "27017", "--bind_ip_all"]
+    networks:
+      - emaily
+
+  mongo:
+    command: ["mongos", "--configdb", "cfg/mongo-cfg:27017", "--port", "27017", "--bind_ip_all"]
+    depends_on:
+      - mongo-cfg
+
+  mongo-init:
+    image: mongo:9.0.8
+    depends_on:
+      - mongo-cfg
+      - mongo-shard1
+      - mongo-shard2
+      - mongo-shard3
+      - mongo
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        set -e
+        retry() {
+          for attempt in $$(seq 120); do
+            if mongosh --quiet "$$@"; then return 0; fi
+            sleep 1
+          done
+          echo "Gave up: mongosh $$*" >&2
+          return 1
+        }
+        initiate() {
+          retry --host "$$1" --eval "rs.initiate({_id: '$$2', $$3 members: [{_id: 0, host: '$$1:27017'}]})"
+          retry --host "$$1" --eval "quit(db.hello().isWritablePrimary ? 0 : 1)"
+        }
+        initiate mongo-cfg cfg "configsvr: true,"
+        initiate mongo-shard1 shard1 ""
+        initiate mongo-shard2 shard2 ""
+        initiate mongo-shard3 shard3 ""
+        retry --host mongo --eval '
+          sh.addShard("shard1/mongo-shard1:27017");
+          sh.addShard("shard2/mongo-shard2:27017");
+          sh.addShard("shard3/mongo-shard3:27017");
+          sh.shardCollection("sabre.calendarobjects", { calendarid: "hashed" });
+          sh.shardCollection("sabre.cards", { addressbookid: "hashed" });
+        '
+    networks:
+      - emaily
+
+  sabre_dav:
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+
+  twake-calendar-side-service:
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully

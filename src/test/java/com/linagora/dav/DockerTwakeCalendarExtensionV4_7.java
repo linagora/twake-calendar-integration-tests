@@ -20,6 +20,7 @@ package com.linagora.dav;
 
 import static com.linagora.dav.DockerTwakeCalendarSetup.SABRE_V4_7;
 
+import java.util.List;
 import java.util.Map;
 
 public class DockerTwakeCalendarExtensionV4_7 extends DockerTwakeCalendarExtension {
@@ -67,9 +68,14 @@ public class DockerTwakeCalendarExtensionV4_7 extends DockerTwakeCalendarExtensi
         return dockerTwakeCalendarSetup;
     }
 
+    /**
+     * The environment shared by most test classes runs MongoDB as a cluster of 3 shards behind mongos, see
+     * docker-twake-calendar-sharded-mongo.yml. The dedicated environments keep a single MongoDB.
+     */
     private static synchronized DockerTwakeCalendarSetup defaultDockerTwakeCalendarSetup() {
         if (defaultDockerTwakeCalendarSetup == null) {
-            defaultDockerTwakeCalendarSetup = new DockerTwakeCalendarSetup(SABRE_V4_7);
+            defaultDockerTwakeCalendarSetup = new DockerTwakeCalendarSetup(SABRE_V4_7, Map.of(), Map.of(),
+                List.of("/docker-twake-calendar-sharded-mongo.yml"));
             defaultDockerTwakeCalendarSetup.start();
         }
         return defaultDockerTwakeCalendarSetup;
