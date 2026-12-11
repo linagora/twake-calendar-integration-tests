@@ -219,6 +219,48 @@ public class TwakeCalendarProvisioningService {
             });
     }
 
+    /**
+     * Temporarily provisions a team address book by inserting its {@code team_addressbooks} document,
+     * then accessing its home with a technical token to create the address book.
+     * TODO: replace this direct provisioning with a call to twake-calendar-side-service's WebAdmin API
+     * once a team address book provisioning endpoint is available.
+     */
+    public Mono<TeamAddressBook> createTeamAddressBook(String displayName, String domainName) {
+        ObjectId domainId = createDomainIfNotExists(domainName).getObjectId("_id");
+        TeamAddressBook teamAddressBook = new TeamAddressBook(
+            new ObjectId().toHexString(), displayName, domainId.toHexString(), domainName);
+
+        return Mono.from(database.getCollection("team_addressbooks").insertOne(new Document("_id", new ObjectId(teamAddressBook.id()))
+                .append("displayName", displayName)
+                .append("domainId", domainId)))
+            .then(firstAccess(teamAddressBook))
+            .thenReturn(teamAddressBook);
+    }
+
+    /** Removes the {@code team_addressbooks} document, the last step of the deletion of a team address book. */
+    public Mono<Void> deleteTeamAddressBookDocument(TeamAddressBook teamAddressBook) {
+        return Mono.from(database.getCollection("team_addressbooks")
+                .deleteOne(Filters.eq("_id", new ObjectId(teamAddressBook.id()))))
+            .then();
+    }
+
+    private Mono<Void> firstAccess(TeamAddressBook teamAddressBook) {
+        String technicalToken = generateToken(teamAddressBook.domainId());
+        return davHttpClient.headers(headers -> headers.add(TestUtil.TWAKE_CALENDAR_TOKEN_HEADER, technicalToken)
+                .add(HttpHeaderNames.ACCEPT, "application/json"))
+            .get()
+            .uri(teamAddressBook.homePath() + ".json?personal=true")
+            .responseSingle((response, responseContent) -> {
+                if (response.status().code() == 200) {
+                    return Mono.<Void>empty();
+                }
+                return responseContent.asString(StandardCharsets.UTF_8)
+                    .switchIfEmpty(Mono.just(StringUtils.EMPTY))
+                    .flatMap(responseBody -> Mono.error(new RuntimeException("Failed to create team address book "
+                        + teamAddressBook.id() + ": " + response.status().code() + " " + responseBody)));
+            });
+    }
+
     private Mono<OpenPaaSResource> getResource(String domainName, String resourceId) {
         return httpClient.headers(headers -> headers.add(HttpHeaderNames.ACCEPT, "application/json"))
             .get()
