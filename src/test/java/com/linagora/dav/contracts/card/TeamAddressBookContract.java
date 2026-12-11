@@ -63,7 +63,7 @@ import com.linagora.dav.contracts.card.TeamAddressBookFixture.BookUrl;
 import net.javacrumbs.jsonunit.core.Option;
 
 /**
- * Team address books: the single address book {@code addressbooks/{id}/{id}} of a
+ * Team address books: the default address book {@code addressbooks/{id}/{id}} of a
  * {@code principals/team-addressbooks/{id}} principal, owned by a domain and reached by its members through
  * delegations or subscriptions when published. See esn-sabre {@code doc/TEAM-ADDRESSBOOK.md}.
  *
@@ -185,7 +185,7 @@ public abstract class TeamAddressBookContract {
             .requireStatus(SC_OK).body())
             .doesNotContain(teamAddressBook.id(), teamAddressBook.displayName());
 
-        // And Bob reads neither its contacts nor its home
+        // And Bob cannot read its contacts
         List.of(
             cardDavClient.getContacts(as(bob), teamAddressBook.path()),
             cardDavClient.getContact(as(bob), teamAddressBook.path(), uid),
@@ -200,8 +200,6 @@ public abstract class TeamAddressBookContract {
                 assertThat(response.body())
                     .doesNotContain("BEGIN:VCARD", CONTACT_EMAIL);
             });
-        assertThat(cardDavClient.getAddressBooks(as(bob), teamAddressBook.homePath(), "personal=true&shared=true").statusCode())
-            .isEqualTo(SC_FORBIDDEN);
     }
 
     @ParameterizedTest
@@ -607,18 +605,114 @@ public abstract class TeamAddressBookContract {
     }
 
     @Test
-    void teamAddressBookHomeShouldRefuseAnotherAddressBook() {
-        // When a technical token creates a second address book in the home of the team address book
-        int status = cardDavClient.createAddressBook(technicalUser, teamAddressBook.homePath(), "other", "Other")
-            .statusCode();
-
-        // Then it is refused, and the home still only holds the team address book
-        assertThat(status)
-            .isEqualTo(SC_FORBIDDEN);
-        JsonNode books = cardDavClient.getAddressBooks(technicalUser, teamAddressBook.homePath(), "personal=true")
+    void teamAddressBookHomeShouldHidePrivateBooksFromUnrelatedUsers() {
+        // When Bob, from the same domain without a delegation, reads the team home
+        JsonNode response = cardDavClient.getAddressBooks(as(bob), teamAddressBook.homePath(), "personal=true&shared=true")
             .requireStatus(SC_OK).json();
-        assertThat(books.path("_embedded").path("dav:addressbook").size())
-            .isEqualTo(1);
+
+        // Then the home is readable, but its private address book is not listed
+        assertThat(Streams.stream(response.path("_embedded").path("dav:addressbook").elements()))
+            .extracting(book -> book.path("_links").path("self").path("href").asText())
+            .doesNotContain(teamAddressBook.sourceHref());
+    }
+
+    @Test
+    void teamAddressBookHomeShouldHidePrivateBooksFromUnrelatedUsersThroughDav() {
+        // When Bob reads the team home through DAV without a delegation
+        String response = cardDavClient.propfind(as(bob), teamAddressBook.homePath(), 1, "")
+            .requireStatus(SC_MULTI_STATUS).body();
+
+        // Then the home is readable, but its private address book is not listed
+        XmlAssert.assertThat(response)
+            .withNamespaceContext(Map.of("d", "DAV:"))
+            .nodesByXPath("/d:multistatus/d:response/d:href")
+            .extractingText()
+            .doesNotContain(teamAddressBook.path(), teamAddressBook.path() + "/");
+    }
+
+    @ParameterizedTest
+    @EnumSource(DelegationRight.class)
+    void delegatedUserShouldDiscoverThePrivateTeamAddressBookInItsHome(DelegationRight right) {
+        // Given Alice is delegated access to the private team address book
+        assertThat(cardDavClient.grantDelegation(technicalUser, teamAddressBook.path(), alice, right.getValue()))
+            .isEqualTo(SC_NO_CONTENT);
+
+        // When Alice reads the home through JSON and DAV, Then both expose the team address book
+        JsonNode books = cardDavClient.getAddressBooks(as(alice), teamAddressBook.homePath(), "personal=true")
+            .requireStatus(SC_OK).json();
+        assertThat(Streams.stream(books.path("_embedded").path("dav:addressbook").elements()))
+            .extracting(book -> book.path("_links").path("self").path("href").asText())
+            .contains(teamAddressBook.sourceHref());
+        XmlAssert.assertThat(cardDavClient.propfind(as(alice), teamAddressBook.homePath(), 1, "")
+            .requireStatus(SC_MULTI_STATUS).body())
+            .withNamespaceContext(Map.of("d", "DAV:"))
+            .nodesByXPath("/d:multistatus/d:response/d:href")
+            .extractingText()
+            .containsAnyOf(teamAddressBook.path(), teamAddressBook.path() + "/");
+    }
+
+    @Test
+    void revokingDelegationShouldHideThePrivateTeamAddressBookFromItsHome() {
+        // Given Alice can discover the private team address book through her delegation
+        assertThat(cardDavClient.grantDelegation(technicalUser, teamAddressBook.path(), alice, DelegationRight.READ.getValue()))
+            .isEqualTo(SC_NO_CONTENT);
+        JsonNode initialBooks = cardDavClient.getAddressBooks(as(alice), teamAddressBook.homePath(), "personal=true")
+            .requireStatus(SC_OK).json();
+        assertThat(Streams.stream(initialBooks.path("_embedded").path("dav:addressbook").elements()))
+            .extracting(book -> book.path("_links").path("self").path("href").asText())
+            .contains(teamAddressBook.sourceHref());
+
+        // When the technical token revokes her delegation
+        assertThat(cardDavClient.grantDelegation(technicalUser, teamAddressBook.path(), alice, ACCESS_NOACCESS))
+            .isEqualTo(SC_NO_CONTENT);
+
+        // Then the home stays readable, but neither API lists the private address book
+        JsonNode books = cardDavClient.getAddressBooks(as(alice), teamAddressBook.homePath(), "personal=true")
+            .requireStatus(SC_OK).json();
+        assertThat(Streams.stream(books.path("_embedded").path("dav:addressbook").elements()))
+            .extracting(book -> book.path("_links").path("self").path("href").asText())
+            .doesNotContain(teamAddressBook.sourceHref());
+        XmlAssert.assertThat(cardDavClient.propfind(as(alice), teamAddressBook.homePath(), 1, "")
+            .requireStatus(SC_MULTI_STATUS).body())
+            .withNamespaceContext(Map.of("d", "DAV:"))
+            .nodesByXPath("/d:multistatus/d:response/d:href")
+            .extractingText()
+            .doesNotContain(teamAddressBook.path(), teamAddressBook.path() + "/");
+    }
+
+    @Test
+    void unpublishingShouldHideTheTeamAddressBookFromItsHome() {
+        // Given Bob can discover the published team address book without a delegation
+        assertThat(cardDavClient.setPublishStatus(technicalUser, teamAddressBook.path(), true))
+            .isEqualTo(SC_NO_CONTENT);
+        JsonNode initialBooks = cardDavClient.getAddressBooks(as(bob), teamAddressBook.homePath(), "public=true")
+            .requireStatus(SC_OK).json();
+        assertThat(Streams.stream(initialBooks.path("_embedded").path("dav:addressbook").elements()))
+            .extracting(book -> book.path("_links").path("self").path("href").asText())
+            .contains(teamAddressBook.sourceHref());
+        XmlAssert.assertThat(cardDavClient.propfind(as(bob), teamAddressBook.homePath(), 1, "")
+            .requireStatus(SC_MULTI_STATUS).body())
+            .withNamespaceContext(Map.of("d", "DAV:"))
+            .nodesByXPath("/d:multistatus/d:response/d:href")
+            .extractingText()
+            .containsAnyOf(teamAddressBook.path(), teamAddressBook.path() + "/");
+
+        // When the technical token unpublishes the team address book
+        assertThat(cardDavClient.setPublishStatus(technicalUser, teamAddressBook.path(), false))
+            .isEqualTo(SC_NO_CONTENT);
+
+        // Then the home stays readable, but neither API lists the private address book
+        JsonNode books = cardDavClient.getAddressBooks(as(bob), teamAddressBook.homePath(), "public=true")
+            .requireStatus(SC_OK).json();
+        assertThat(Streams.stream(books.path("_embedded").path("dav:addressbook").elements()))
+            .extracting(book -> book.path("_links").path("self").path("href").asText())
+            .doesNotContain(teamAddressBook.sourceHref());
+        XmlAssert.assertThat(cardDavClient.propfind(as(bob), teamAddressBook.homePath(), 1, "")
+            .requireStatus(SC_MULTI_STATUS).body())
+            .withNamespaceContext(Map.of("d", "DAV:"))
+            .nodesByXPath("/d:multistatus/d:response/d:href")
+            .extractingText()
+            .doesNotContain(teamAddressBook.path(), teamAddressBook.path() + "/");
     }
 
     @Test
