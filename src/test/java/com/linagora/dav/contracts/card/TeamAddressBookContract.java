@@ -60,6 +60,7 @@ import com.linagora.dav.TeamAddressBook;
 import com.linagora.dav.TwakeCalendarProvisioningService;
 import com.linagora.dav.contracts.card.TeamAddressBookFixture.BookUrl;
 
+import io.netty.handler.codec.http.HttpHeaderNames;
 import net.javacrumbs.jsonunit.core.Option;
 
 /**
@@ -125,14 +126,15 @@ public abstract class TeamAddressBookContract {
             .isEqualTo(teamAddressBook.homePath() + "/");
     }
 
-    @Test
-    void sharedFilterShouldListTheTeamAddressBookOfAMember() {
+    @ParameterizedTest
+    @ValueSource(strings = {"shared=true", "public=true&personal=true&shared=true"})
+    void sharedFilterShouldListTheTeamAddressBookOfAMember(String query) {
         // Given Alice is granted read access to the team address book
         assertThat(cardDavClient.grantDelegation(technicalUser, teamAddressBook.path(), alice, DelegationRight.READ.getValue()))
             .isEqualTo(SC_NO_CONTENT);
 
         // When Alice lists the address books shared with her
-        Optional<JsonNode> copy = cardDavClient.findAddressBookBySource(alice, teamAddressBook.sourceHref(), "shared=true");
+        Optional<JsonNode> copy = cardDavClient.findAddressBookBySource(alice, teamAddressBook.sourceHref(), query);
 
         // Then her copy points to the canonical team address book, with its name, type and her access
         assertThat(copy).hasValueSatisfying(book ->
@@ -169,6 +171,71 @@ public abstract class TeamAddressBookContract {
         assertThat(books)
             .filteredOn(book -> teamAddressBook.sourceHref().equals(book.path("openpaas:source").asText()))
             .hasSize(1);
+    }
+
+    @Test
+    void publicFilterShouldTakePrecedenceOverPersonalForTeamDelegations() {
+        // Given Alice has a delegation to the private team address book
+        assertThat(cardDavClient.grantDelegation(technicalUser, teamAddressBook.path(), alice, DelegationRight.READ.getValue()))
+            .isEqualTo(SC_NO_CONTENT);
+        assertThat(cardDavClient.findAddressBookBySource(alice, teamAddressBook.sourceHref(), "personal=true"))
+            .isPresent();
+
+        // When Alice requests public and personal books together
+        JsonNode response = cardDavClient.getAddressBooks(as(alice), "/addressbooks/" + alice.id(), "public=true&personal=true")
+            .requireStatus(SC_OK).json();
+
+        // Then the private team delegation is excluded
+        assertThat(Streams.stream(response.path("_embedded").path("dav:addressbook").elements()))
+            .extracting(book -> book.path("openpaas:source").asText())
+            .doesNotContain(teamAddressBook.sourceHref());
+    }
+
+    @Test
+    void mobileClientShouldKeepTheTeamAddressBookName() {
+        // Given Alice is a reader of the team address book
+        assertThat(cardDavClient.grantDelegation(technicalUser, teamAddressBook.path(), alice, DelegationRight.READ.getValue()))
+            .isEqualTo(SC_NO_CONTENT);
+        CardDavClient mobileClient = new CardDavClient(dockerExtension().davHttpClient()
+            .headers(headers -> headers.set(HttpHeaderNames.USER_AGENT, "DAVdroid/1.10.1.1-ose")));
+
+        // When DAVdroid reads the delegated address book's display name
+        String response = mobileClient.propfind(as(alice), delegatedBookPath(alice), 0, """
+            <d:propfind xmlns:d="DAV:">
+              <d:prop><d:displayname/><d:resourcetype/></d:prop>
+            </d:propfind>""")
+            .requireStatus(SC_MULTI_STATUS).body();
+
+        // Then its name has no team owner suffix
+        XmlAssert.assertThat(response)
+            .withNamespaceContext(Map.of("d", "DAV:"))
+            .valueByXPath("/d:multistatus/d:response/d:propstat[d:status='HTTP/1.1 200 OK']/d:prop/d:displayname")
+            .isEqualTo(teamAddressBook.displayName());
+    }
+
+    @Test
+    void mobileClientShouldKeepTheRenamedTeamAddressBookName() {
+        // Given the source is renamed after Alice receives a delegation
+        assertThat(cardDavClient.grantDelegation(technicalUser, teamAddressBook.path(), alice, DelegationRight.READ.getValue()))
+            .isEqualTo(SC_NO_CONTENT);
+        String newName = "Key accounts " + UUID.randomUUID();
+        assertThat(cardDavClient.renameAddressBook(technicalUser, teamAddressBook.path(), newName))
+            .isEqualTo(SC_NO_CONTENT);
+        CardDavClient mobileClient = new CardDavClient(dockerExtension().davHttpClient()
+            .headers(headers -> headers.set(HttpHeaderNames.USER_AGENT, "DAVdroid/1.10.1.1-ose")));
+
+        // When DAVdroid reads the delegated address book's display name
+        String response = mobileClient.propfind(as(alice), delegatedBookPath(alice), 0, """
+            <d:propfind xmlns:d="DAV:">
+              <d:prop><d:displayname/><d:resourcetype/></d:prop>
+            </d:propfind>""")
+            .requireStatus(SC_MULTI_STATUS).body();
+
+        // Then only the new name is returned
+        XmlAssert.assertThat(response)
+            .withNamespaceContext(Map.of("d", "DAV:"))
+            .valueByXPath("/d:multistatus/d:response/d:propstat[d:status='HTTP/1.1 200 OK']/d:prop/d:displayname")
+            .isEqualTo(newName);
     }
 
     @Test
