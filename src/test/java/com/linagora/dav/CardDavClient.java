@@ -33,10 +33,12 @@ import org.apache.http.HttpStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.Streams;
 
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.http.HttpHeaderNames;
+import io.netty.handler.codec.http.HttpHeaders;
 import io.netty.handler.codec.http.HttpMethod;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -806,5 +808,255 @@ public class CardDavClient {
                         Response: %s
                         """.formatted(status, domainId, vcardUid, body))));
             }).block();
+    }
+
+    /** Authentication applied to a fresh request on this client's configured server. */
+    @FunctionalInterface
+    public interface Caller {
+        void authenticate(HttpHeaders headers);
+    }
+
+    public static Caller as(OpenPaasUser user) {
+        return user::impersonatedBasicAuth;
+    }
+
+    public static Caller withTechnicalToken(String token) {
+        return headers -> headers.set(TWAKE_CALENDAR_TOKEN_HEADER, token);
+    }
+
+    /** A fully consumed response, including failure bodies for permission assertions. */
+    public record DavResponse(int statusCode, String body, HttpHeaders headers) {
+        public DavResponse requireStatus(int expected) {
+            if (statusCode != expected) {
+                throw new IllegalStateException("Expected HTTP " + expected + " but got " + statusCode + "\n" + body);
+            }
+            return this;
+        }
+
+        public JsonNode json() {
+            try {
+                return OBJECT_MAPPER.readTree(body);
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Invalid JSON response: " + body, e);
+            }
+        }
+    }
+
+    private Mono<DavResponse> readResponse(HttpClientResponse response, ByteBufMono content) {
+        return content.asString(StandardCharsets.UTF_8)
+            .defaultIfEmpty("")
+            .map(body -> new DavResponse(response.status().code(), body, response.responseHeaders().copy()));
+    }
+
+    public int grantDelegation(Caller caller, String bookPath, OpenPaasUser sharee, int access) {
+        ObjectNode payload = OBJECT_MAPPER.createObjectNode();
+        payload.putObject("dav:share-resource").putArray("dav:sharee")
+            .addObject().put("dav:href", "mailto:" + sharee.email()).put("dav:share-access", access);
+
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.CONTENT_TYPE, "application/json");
+                headers.set(HttpHeaderNames.ACCEPT, "application/json");
+            })
+            .post()
+            .uri(bookPath + ".json")
+            .send(Mono.just(Unpooled.wrappedBuffer(payload.toString().getBytes(StandardCharsets.UTF_8))))
+            .responseSingle(this::readResponse)
+            .block().statusCode();
+    }
+
+    public int setPublishStatus(Caller caller, String bookPath, boolean published) {
+        ObjectNode payload = OBJECT_MAPPER.createObjectNode();
+        if (published) {
+            payload.putObject("dav:publish-addressbook").put("privilege", "{DAV:}read");
+        } else {
+            payload.put("dav:unpublish-addressbook", true);
+        }
+
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.CONTENT_TYPE, "application/json");
+                headers.set(HttpHeaderNames.ACCEPT, "application/json");
+            })
+            .post()
+            .uri(bookPath + ".json")
+            .send(Mono.just(Unpooled.wrappedBuffer(payload.toString().getBytes(StandardCharsets.UTF_8))))
+            .responseSingle(this::readResponse)
+            .block().statusCode();
+    }
+
+    public int renameAddressBook(Caller caller, String bookPath, String newName) {
+        String payload = OBJECT_MAPPER.createObjectNode().put("dav:name", newName).toString();
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.CONTENT_TYPE, "application/json");
+                headers.set(HttpHeaderNames.ACCEPT, "application/json");
+            })
+            .request(HttpMethod.valueOf("PROPPATCH"))
+            .uri(bookPath + ".json")
+            .send(Mono.just(Unpooled.wrappedBuffer(payload.getBytes(StandardCharsets.UTF_8))))
+            .responseSingle(this::readResponse)
+            .block().statusCode();
+    }
+
+    public DavResponse getAddressBooks(Caller caller, String homePath, String query) {
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.ACCEPT, "application/json");
+            })
+            .get()
+            .uri(homePath + ".json?" + query)
+            .responseSingle(this::readResponse)
+            .block();
+    }
+
+    public Optional<JsonNode> findAddressBookBySource(OpenPaasUser user, String sourceHref, String query) {
+        JsonNode response = getAddressBooks(as(user), "/addressbooks/" + user.id(), query).requireStatus(SC_OK).json();
+        List<JsonNode> books = Streams.stream(response.path("_embedded").path("dav:addressbook").elements())
+            .filter(book -> sourceHref.equals(book.path("openpaas:source").asText()))
+            .toList();
+        if (books.size() > 1) {
+            throw new IllegalStateException("Expected at most one address book for source %s and user %s, but found %d"
+                .formatted(sourceHref, user.email(), books.size()));
+        }
+        return books.stream().findFirst();
+    }
+
+    public int upsertContact(Caller caller, String bookPath, String uid, byte[] vcard) {
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.CONTENT_TYPE, "text/vcard; charset=utf-8");
+            })
+            .put()
+            .uri(bookPath + "/" + uid + ".vcf")
+            .send(Mono.just(Unpooled.wrappedBuffer(vcard)))
+            .responseSingle(this::readResponse)
+            .block().statusCode();
+    }
+
+    public int deleteContact(Caller caller, String bookPath, String uid) {
+        return client.headers(caller::authenticate)
+            .delete()
+            .uri(bookPath + "/" + uid + ".vcf")
+            .responseSingle(this::readResponse)
+            .block().statusCode();
+    }
+
+    public DavResponse getContact(Caller caller, String bookPath, String uid) {
+        return client.headers(caller::authenticate)
+            .get()
+            .uri(bookPath + "/" + uid + ".vcf")
+            .responseSingle(this::readResponse)
+            .block();
+    }
+
+    public DavResponse getContacts(Caller caller, String bookPath) {
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.ACCEPT, "application/json");
+            })
+            .get()
+            .uri(bookPath + ".json?limit=100&offset=0&sort=fn")
+            .responseSingle(this::readResponse)
+            .block();
+    }
+
+    public DavResponse report(Caller caller, String bookPath, String body) {
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.CONTENT_TYPE, "application/xml");
+                headers.set("Depth", 1);
+            })
+            .request(HttpMethod.valueOf("REPORT"))
+            .uri(bookPath)
+            .send(Mono.just(Unpooled.wrappedBuffer(body.getBytes(StandardCharsets.UTF_8))))
+            .responseSingle(this::readResponse)
+            .block();
+    }
+
+    public int subscribeToAddressBook(OpenPaasUser user, String subscriptionId, String sourceHref, String displayName) {
+        ObjectNode payload = OBJECT_MAPPER.createObjectNode()
+            .put("id", subscriptionId)
+            .put("dav:name", displayName);
+        payload.putObject("openpaas:source").putObject("_links").putObject("self").put("href", sourceHref);
+
+        return client.headers(headers -> user.impersonatedBasicAuth(headers)
+                .set(HttpHeaderNames.CONTENT_TYPE, "application/json")
+                .set(HttpHeaderNames.ACCEPT, "application/json"))
+            .post()
+            .uri("/addressbooks/" + user.id() + ".json")
+            .send(Mono.just(Unpooled.wrappedBuffer(payload.toString().getBytes(StandardCharsets.UTF_8))))
+            .responseSingle(this::readResponse)
+            .block().statusCode();
+    }
+
+    public DavResponse deleteAddressBook(Caller caller, String bookPath) {
+        return client.headers(caller::authenticate)
+            .delete()
+            .uri(bookPath)
+            .responseSingle(this::readResponse)
+            .block();
+    }
+
+    public DavResponse createAddressBook(Caller caller, String homePath, String id, String name) {
+        String payload = OBJECT_MAPPER.createObjectNode().put("id", id).put("dav:name", name).toString();
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.CONTENT_TYPE, "application/json");
+                headers.set(HttpHeaderNames.ACCEPT, "application/json");
+            })
+            .post()
+            .uri(homePath + ".json")
+            .send(Mono.just(Unpooled.wrappedBuffer(payload.getBytes(StandardCharsets.UTF_8))))
+            .responseSingle(this::readResponse)
+            .block();
+    }
+
+    public DavResponse getContactsByEmail(OpenPaasUser user, String email) {
+        String query = java.net.URLEncoder.encode(email, StandardCharsets.UTF_8);
+        return client.headers(headers -> user.impersonatedBasicAuth(headers)
+                .set(HttpHeaderNames.ACCEPT, "application/json"))
+            .get()
+            .uri("/contacts/" + user.id() + ".json?email=" + query)
+            .responseSingle(this::readResponse)
+            .block();
+    }
+
+    public DavResponse propfind(Caller caller, String path, int depth, String body) {
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.CONTENT_TYPE, "application/xml");
+                headers.set("Depth", depth);
+            })
+            .request(HttpMethod.valueOf("PROPFIND"))
+            .uri(path)
+            .send(Mono.just(Unpooled.wrappedBuffer(body.getBytes(StandardCharsets.UTF_8))))
+            .responseSingle(this::readResponse)
+            .block();
+    }
+
+    public DavResponse searchPrincipals(Caller caller, String displayName) {
+        String body = """
+            <d:principal-property-search xmlns:d="DAV:">
+              <d:property-search>
+                <d:prop>
+                  <d:displayname/>
+                </d:prop>
+                <d:match>%s</d:match>
+              </d:property-search>
+              <d:prop>
+                <d:displayname/>
+              </d:prop>
+            </d:principal-property-search>""".formatted(displayName);
+        return client.headers(headers -> {
+                caller.authenticate(headers);
+                headers.set(HttpHeaderNames.CONTENT_TYPE, "application/xml");
+                headers.set("Depth", 0);
+            })
+            .request(HttpMethod.valueOf("REPORT"))
+            .uri("/principals/")
+            .send(Mono.just(Unpooled.wrappedBuffer(body.getBytes(StandardCharsets.UTF_8))))
+            .responseSingle(this::readResponse)
+            .block();
     }
 }
