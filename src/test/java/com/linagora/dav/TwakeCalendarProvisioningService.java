@@ -219,22 +219,24 @@ public class TwakeCalendarProvisioningService {
             });
     }
 
-    /**
-     * Temporarily provisions a team address book by inserting its {@code team_addressbooks} document,
-     * then accessing its home with a technical token to create the address book.
-     * TODO: replace this direct provisioning with a call to twake-calendar-side-service's WebAdmin API
-     * once a team address book provisioning endpoint is available.
-     */
     public Mono<TeamAddressBook> createTeamAddressBook(String displayName, String domainName) {
         ObjectId domainId = createDomainIfNotExists(domainName).getObjectId("_id");
-        TeamAddressBook teamAddressBook = new TeamAddressBook(
-            new ObjectId().toHexString(), displayName, domainId.toHexString(), domainName);
-
-        return Mono.from(database.getCollection("team_addressbooks").insertOne(new Document("_id", new ObjectId(teamAddressBook.id()))
-                .append("displayName", displayName)
-                .append("domainId", domainId)))
-            .then(firstAccess(teamAddressBook))
-            .thenReturn(teamAddressBook);
+        return httpClient.headers(headers -> headers.add(HttpHeaderNames.CONTENT_TYPE, "application/json"))
+            .post()
+            .uri("/domains/" + domainName + "/team-addressbooks")
+            .send(Mono.just(Unpooled.wrappedBuffer(OBJECT_MAPPER.createObjectNode()
+                .put("dav:name", displayName)
+                .toString().getBytes(StandardCharsets.UTF_8))))
+            .responseSingle((response, responseContent) -> responseContent.asString(StandardCharsets.UTF_8)
+                .switchIfEmpty(Mono.just(StringUtils.EMPTY))
+                .flatMap(responseBody -> {
+                    if (response.status().code() == 201) {
+                        return Mono.fromCallable(() -> OBJECT_MAPPER.readTree(responseBody))
+                            .map(json -> new TeamAddressBook(json.path("id").asText(), displayName, domainId.toHexString(), domainName));
+                    }
+                    return Mono.error(new RuntimeException("Failed to create team address book through webadmin:"
+                        + response.status().code() + " " + responseBody));
+                }));
     }
 
     /** Removes the {@code team_addressbooks} document, the last step of the deletion of a team address book. */
@@ -242,23 +244,6 @@ public class TwakeCalendarProvisioningService {
         return Mono.from(database.getCollection("team_addressbooks")
                 .deleteOne(Filters.eq("_id", new ObjectId(teamAddressBook.id()))))
             .then();
-    }
-
-    private Mono<Void> firstAccess(TeamAddressBook teamAddressBook) {
-        String technicalToken = generateToken(teamAddressBook.domainId());
-        return davHttpClient.headers(headers -> headers.add(TestUtil.TWAKE_CALENDAR_TOKEN_HEADER, technicalToken)
-                .add(HttpHeaderNames.ACCEPT, "application/json"))
-            .get()
-            .uri(teamAddressBook.homePath() + ".json?personal=true")
-            .responseSingle((response, responseContent) -> {
-                if (response.status().code() == 200) {
-                    return Mono.<Void>empty();
-                }
-                return responseContent.asString(StandardCharsets.UTF_8)
-                    .switchIfEmpty(Mono.just(StringUtils.EMPTY))
-                    .flatMap(responseBody -> Mono.error(new RuntimeException("Failed to create team address book "
-                        + teamAddressBook.id() + ": " + response.status().code() + " " + responseBody)));
-            });
     }
 
     private Mono<OpenPaaSResource> getResource(String domainName, String resourceId) {
