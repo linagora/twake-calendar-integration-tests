@@ -47,6 +47,8 @@
     "SABRE_IMPERSONATION_ENABLED": true,
     "SABRE_EMAIL_VALARM_RECIPIENT_SCHEDULING": true,
     "LOG_TRACE": true,
-    "PRINCIPAL_PRIVACY": false
+    "PRINCIPAL_PRIVACY": false,
+    "SIDE_SERVICE_PUBLISH_URL": "http://twake-calendar-side-service:82/publish",
+    "SIDE_SERVICE_PUBLISH_SECRET": "it-publish-secret"
   }
 }
