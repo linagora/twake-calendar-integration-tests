@@ -740,10 +740,9 @@ public abstract class ITIPRequestContract {
             SUMMARY:Meeting with Bob
             ORGANIZER;CN=Cedric:mailto:%s
             ATTENDEE;CN=Bob;PARTSTAT=ACCEPTED:mailto:%s
-            ATTENDEE;CN=Alice;PARTSTAT=NEEDS-ACTION:mailto:%s
             END:VEVENT
             END:VCALENDAR
-            """.formatted(eventUid, cedric.email(), bob.email(), alice.email());
+            """.formatted(eventUid, cedric.email(), bob.email());
 
         String replyBody = ITIPJsonBodyRequest.builder()
             .ical(replyIcs)
