@@ -31,10 +31,6 @@ def runTestBranch(String branch, String tests) {
 pipeline {
     agent any
 
-    environment {
-        DOCKER_HUB_CREDENTIAL = credentials('dockerHub')
-    }
-
     options {
         // Configure an overall timeout for the build.
         timeout(time: 3, unit: 'HOURS')

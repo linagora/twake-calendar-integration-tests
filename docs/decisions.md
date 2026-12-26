@@ -59,3 +59,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Hung, Claude Code chat, 2026-12-10, for [linagora/twake-calendar-integration-tests#455](https://github.com/linagora/twake-calendar-integration-tests/issues/455), following the review of [#462](https://github.com/linagora/twake-calendar-integration-tests/pull/462): if it runs on 3 shards, it runs on one.
 - Why: on Jenkins, running everything on the cluster made the general branch about 45% slower (~17 min against 11) but the pipeline only 3-4 min slower, as the cal branch stays the longest; each environment takes about 0.5 GB more and the load roughly doubles, within the agent's capacity. The dedicated environments test configuration unrelated to MongoDB and are the ones that bring a third environment up alongside the two default ones, so keeping them on one MongoDB lowers the peak. The uri suffix of the shard keys, which would split the chunk of a huge calendar or address book, is left out for simplicity.
 - Scope: DockerTwakeCalendarExtensionV4_7, DockerTwakeCalendarSetup compose overrides, docker-twake-calendar-sharded-mongo.yml, SabreV4ShardedMongoSmokeTest.
+
+## 2026-12-26, [Infra] Jenkins credentials are bound around the step that uses them
+
+- Decision: the Jenkinsfile binds a credential with `withCredentials` around the one step that uses it, never in an `environment` block. The unused `dockerHub` binding is removed.
+- Decided by: Benoit Tellier, Claude Code chat, 2026-12-26
+- Why: no step logs in to Docker Hub, and a step should only get what it needs.
+- Scope: Jenkinsfile.
