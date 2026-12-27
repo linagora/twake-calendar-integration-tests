@@ -3464,7 +3464,8 @@ public abstract class CalDavDelegationContract {
                 .statusCode(200)
                 .extract().asString();
 
-            assertThat(aliceEventResponseBody)
+            // Unfolded: the address of the attendee may be cut by the line length limit
+            assertThat(aliceEventResponseBody.replaceAll("\\r?\\n[ \\t]", ""))
                 .contains("mailto:" + resource.id() + "@open-paas.org")
                 .contains("PARTSTAT=ACCEPTED");
         });

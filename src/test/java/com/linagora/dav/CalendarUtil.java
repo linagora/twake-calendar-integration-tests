@@ -54,6 +54,10 @@ import net.fortuna.ical4j.util.MapTimeZoneCache;
 
 public class CalendarUtil {
     public static final String MASTER_RECURRENCE_KEY = "master";
+    /**
+     * Written by Sabre on the ATTENDEE of the organizer's copy, to refuse a REPLY older than the last one applied.
+     */
+    private static final String LAST_REPLY_PARAMETER = "X-LAST-REPLY";
 
     public static class CustomizedTimeZoneRegistry extends TimeZoneRegistryImpl {
 
@@ -214,7 +218,10 @@ public class CalendarUtil {
     public static void removeParticipantScheduleStatus(Calendar calendar) {
         calendar.getComponents(Component.VEVENT).forEach(vevent -> {
             vevent.getProperties(Property.ATTENDEE)
-                .forEach(attendee -> removeParameter(attendee, Parameter.SCHEDULE_STATUS));
+                .forEach(attendee -> {
+                    removeParameter(attendee, Parameter.SCHEDULE_STATUS);
+                    removeParameter(attendee, LAST_REPLY_PARAMETER);
+                });
             vevent.getProperties(Property.ORGANIZER)
                 .forEach(organizer -> removeParameter(organizer, Parameter.SCHEDULE_STATUS));
         });
