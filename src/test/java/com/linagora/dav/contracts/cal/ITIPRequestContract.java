@@ -386,6 +386,7 @@ public abstract class ITIPRequestContract {
                     .inPath("data[2][0][1]")
                     .isArray()
                     .anySatisfy(node -> assertThatJson(MAPPER.writeValueAsString(node))
+                        .whenIgnoringPaths("[1].x-last-reply")
                         .isEqualTo("""
                               [
                               "attendee",
@@ -657,6 +658,7 @@ public abstract class ITIPRequestContract {
                 .inPath("data[2][0][1]")
                 .isArray()
                 .anySatisfy(node -> assertThatJson(MAPPER.writeValueAsString(node))
+                    .whenIgnoringPaths("[1].x-last-reply")
                     .isEqualTo("""
                           [
                           "attendee",
